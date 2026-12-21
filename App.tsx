@@ -30,6 +30,7 @@ import {
   isSupabaseConfigured,
   onSupabaseAuthChange,
 } from './src/services/supabaseService';
+import { initStartupVoiceGreeting } from './src/utils/startupVoice';
 import { sanitizeProfileForExport, safeJsonStringify, mergeArtistProfiles, restoreDeduplicatedImages, downloadSaveFile } from './src/utils/saveUtils';
 import { isAlbumReleased } from './src/utils/albumUtils';
 import { matchesGenreFilter } from './src/utils/chartFilterUtils';
@@ -1466,6 +1467,10 @@ const App: React.FC = () => {
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     return onSupabaseAuthChange((uid) => setSupabaseUid(uid));
+  }, []);
+
+  useEffect(() => {
+    return initStartupVoiceGreeting();
   }, []);
 
   const currentArtist = activeSlotId !== null ? slots.find(s => s.id === activeSlotId)?.artist : null;

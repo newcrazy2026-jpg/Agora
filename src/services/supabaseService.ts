@@ -7,28 +7,45 @@ export interface ChallengeSessionUser {
   isAnonymous: boolean;
 }
 
-const rawSupabaseUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim();
+const rawSupabaseUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim().replace(/^["']|["']$/g, '');
 const rawSupabaseAnonKey = (
   import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
   import.meta.env.VITE_SUPABASE_ANON_KEY ||
   ''
-).trim();
+)
+  .trim()
+  .replace(/^["']|["']$/g, '');
 
-export const isSupabaseConfigured: boolean = Boolean(
-  rawSupabaseUrl &&
-    rawSupabaseAnonKey &&
-    (rawSupabaseUrl.startsWith('https://') || rawSupabaseUrl.startsWith('http://'))
-);
+function isValidSupabaseUrl(url: string): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
 
-export const supabase: SupabaseClient | null = isSupabaseConfigured
-  ? createClient(rawSupabaseUrl, rawSupabaseAnonKey, {
+const isSafePublicKey = Boolean(rawSupabaseAnonKey && !rawSupabaseAnonKey.startsWith('sb_secret_'));
+
+let initializedClient: SupabaseClient | null = null;
+if (isValidSupabaseUrl(rawSupabaseUrl) && isSafePublicKey) {
+  try {
+    initializedClient = createClient(rawSupabaseUrl, rawSupabaseAnonKey, {
       auth: {
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: false,
       },
-    })
-  : null;
+    });
+  } catch (err) {
+    console.warn('Supabase initialization skipped due to invalid config:', err);
+    initializedClient = null;
+  }
+}
+
+export const supabase: SupabaseClient | null = initializedClient;
+export const isSupabaseConfigured: boolean = Boolean(supabase);
 
 let pendingAnonSignIn: Promise<ChallengeSessionUser> | null = null;
 
@@ -85,8 +102,12 @@ export async function ensureSupabaseChallengeSession(): Promise<ChallengeSession
 
 export async function getSupabaseSessionUid(): Promise<string | null> {
   if (!supabase) return null;
-  const { data } = await supabase.auth.getSession();
-  return data?.session?.user?.id || null;
+  try {
+    const { data } = await supabase.auth.getSession();
+    return data?.session?.user?.id || null;
+  } catch {
+    return null;
+  }
 }
 
 export function onSupabaseAuthChange(callback: (uid: string | null) => void): () => void {
@@ -94,9 +115,14 @@ export function onSupabaseAuthChange(callback: (uid: string | null) => void): ()
     callback(null);
     return () => {};
   }
-  supabase.auth.getSession().then(({ data }) => {
-    callback(data?.session?.user?.id || null);
-  });
+  supabase.auth
+    .getSession()
+    .then(({ data }) => {
+      callback(data?.session?.user?.id || null);
+    })
+    .catch(() => {
+      callback(null);
+    });
   const { data } = supabase.auth.onAuthStateChange((_event, session) => {
     callback(session?.user?.id || null);
   });

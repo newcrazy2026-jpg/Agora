@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
   <script>
     // Ensure window.fetch is writable so third-party browser extensions (e.g. adblockers, request interceptors)
     // can wrap window.fetch without throwing "Cannot set property fetch of #<Window> which has only a getter"
@@ -235,15 +238,20 @@
       var shown = false;
 
       function tryCacheBustReload() {
+        var key = 'agora_boot_bust_done';
+        var alreadyTried = false;
         try {
-          var key = 'agora_boot_bust_done';
-          if (!sessionStorage.getItem(key)) {
-            sessionStorage.setItem(key, '1');
-            var url = new URL(window.location.href);
-            url.searchParams.set('v', String(Date.now()));
-            window.location.replace(url.toString());
-            return true;
+          alreadyTried = sessionStorage.getItem(key) === '1';
+        } catch (e) {}
+        try {
+          var url = new URL(window.location.href);
+          if (alreadyTried || url.searchParams.has('agora_v')) {
+            return false;
           }
+          try { sessionStorage.setItem(key, '1'); } catch (e) {}
+          url.searchParams.set('agora_v', String(Date.now()));
+          window.location.replace(url.toString());
+          return true;
         } catch (e) {}
         return false;
       }
@@ -282,7 +290,7 @@
         reloadBtn.onclick = function () {
           try { sessionStorage.removeItem('agora_boot_bust_done'); } catch (e) {}
           var u = new URL(window.location.href);
-          u.searchParams.set('v', String(Date.now()));
+          u.searchParams.set('agora_v', String(Date.now()));
           window.location.replace(u.toString());
         };
 
@@ -318,6 +326,17 @@
         return target.type === 'module' || src.indexOf('/assets/') !== -1 || src.indexOf('index') !== -1;
       }
 
+      function isOwnScriptFilename(filename) {
+        if (!filename) return false;
+        if (/^(chrome|moz|safari-web|safari|edge|brave)-extension:\/\//i.test(filename)) return false;
+        try {
+          if (window.location.origin && window.location.origin !== 'null') {
+            return filename.indexOf(window.location.origin) === 0;
+          }
+        } catch (e) {}
+        return true;
+      }
+
       window.addEventListener('error', function (ev) {
         if (window.__AGORA_MOUNTED__) return;
         var target = ev && ev.target;
@@ -336,6 +355,7 @@
         var errMsg = (ev.error && ev.error.message) || ev.message || 'Startup script error';
         if (/ResizeObserver loop/i.test(errMsg)) return;
         if (!ev.filename && /^Script error\.?$/i.test(errMsg)) return;
+        if (ev.filename && !isOwnScriptFilename(ev.filename)) return;
         renderBootFallback(errMsg);
       }, true);
 
@@ -364,7 +384,7 @@
           btn.onclick = function () {
             try { sessionStorage.removeItem('agora_boot_bust_done'); } catch (e) {}
             var u = new URL(window.location.href);
-            u.searchParams.set('v', String(Date.now()));
+            u.searchParams.set('agora_v', String(Date.now()));
             window.location.replace(u.toString());
           };
           splash.appendChild(note);
