@@ -1,0 +1,486 @@
+import React, { useState, useMemo } from 'react';
+import { ArtistProfile, KoreanAwardNomination, KoreanAwardSubmission, ReleaseType, Genre, Song, Tweet } from '../types';
+import { Icons, MAMA_LOGO, MAMA_CATEGORIES, MONTHS, POP_BASE_AVATAR } from '../constants';
+import { KoreanAwardsCeremony } from './KoreanAwardsCeremony';
+import { AwardScheduleBanner } from './AwardScheduleBanner';
+import { generateAwardNominationsTweets, generateAwardWinsTweets, AWARD_SHOW_CONFIGS } from '../src/utils/awardTweets';
+
+interface MamaAwardsAppProps {
+  artist: ArtistProfile;
+  onUpdateArtist: (updated: ArtistProfile) => void;
+  onBack: () => void;
+}
+
+export const MamaAwardsApp: React.FC<MamaAwardsAppProps> = ({ artist, onUpdateArtist, onBack }) => {
+  const [view, setView] = useState<'TrophyRoom' | 'Ceremony' | 'Categories' | 'Submissions' | 'CeremonySimulation'>('TrophyRoom');
+  const [selectedSubmissionWork, setSelectedSubmissionWork] = useState<{ id: string; title: string; cover: string | null; type: 'Song' | 'Album'; genre: string } | null>(null);
+
+  const awardHistory = artist.mamaHistory || [];
+  const submissions = artist.mamaSubmissions || [];
+
+  // MAMA Schedule: Submissions in Sept/Oct (Month 8, 9), Noms in Oct/Nov (Month 9, 10), Ceremony late Nov (Month 10, Day 28)
+  const isSubmissionPeriod = artist.currentMonth === 8 || (artist.currentMonth === 9 && artist.currentDay <= 18);
+  const isNominationsPeriod = (artist.currentMonth === 9 && artist.currentDay >= 19) || (artist.currentMonth === 10 && artist.currentDay <= 25);
+  const isCeremonyPeriod = artist.currentMonth === 10 && artist.currentDay >= 26;
+  const ceremonyFinished = artist.mamaCeremonyCompletedYear === artist.currentYear;
+  const nomsRevealed = artist.mamaNominationsRevealedYear === artist.currentYear;
+
+  const winsCount = useMemo(() => awardHistory.filter(h => h.isWinner).length, [awardHistory]);
+  const nominationsCount = useMemo(() => awardHistory.length, [awardHistory]);
+
+  const historyByYear = useMemo(() => {
+    const years: Record<number, KoreanAwardNomination[]> = {};
+    awardHistory.forEach(nom => {
+      if (!years[nom.year]) years[nom.year] = [];
+      years[nom.year].push(nom);
+    });
+    return Object.entries(years).sort((a, b) => parseInt(b[0]) - parseInt(a[0]));
+  }, [awardHistory]);
+
+  const currentYearNoms = useMemo(() => {
+    return awardHistory.filter(h => h.year === artist.currentYear && !h.isWinner);
+  }, [awardHistory, artist.currentYear]);
+
+  const isKpopGenre = (g?: string) => {
+    const val = String(g || '').toLowerCase();
+    return val === 'k-pop' || val === 'kpop' || val.includes('k-pop');
+  };
+
+  const isKpopArtist = useMemo(() => {
+    if (isKpopGenre(artist.mainGenre)) return true;
+    const anyKpopMember = (artist.groupMembers || []).some(m => isKpopGenre((m as any).genre));
+    if (anyKpopMember) return true;
+    return (artist.songs || []).some(s => s.status === 'Released' && isKpopGenre(s.genre));
+  }, [artist.mainGenre, artist.groupMembers, artist.songs]);
+
+  const eligibleReleases = useMemo(() => {
+    const released = (artist.songs || []).filter(s => s.status === 'Released' && isKpopGenre(s.genre));
+    const albums: Record<string, { id: string; title: string; cover: string | null; type: 'Album'; genre: string }> = {};
+    const tracks: { id: string; title: string; cover: string | null; type: 'Song'; genre: string }[] = [];
+
+    released.forEach(s => {
+      tracks.push({ id: s.id, title: s.title, cover: s.coverArt, type: 'Song', genre: s.genre });
+      if ((s.releaseType === ReleaseType.ALBUM || s.releaseType === ReleaseType.EP || s.releaseType === ReleaseType.DELUXE) && s.projectTitle) {
+        if (!albums[s.projectTitle]) {
+          albums[s.projectTitle] = { id: s.projectTitle, title: s.projectTitle, cover: s.coverArt, type: 'Album', genre: s.genre };
+        }
+      }
+    });
+
+    return { tracks, albums: Object.values(albums) };
+  }, [artist.songs]);
+
+  const handleAddSubmission = (catId: string) => {
+    if (!isKpopArtist) {
+      alert('Only K-Pop artists, songs, and albums are eligible for the MAMA Awards.');
+      return;
+    }
+    if (!selectedSubmissionWork || !isKpopGenre(selectedSubmissionWork.genre)) return;
+    const cat = MAMA_CATEGORIES.find(c => c.id === catId);
+    if (!cat) return;
+
+    const existingSubs = artist.mamaSubmissions || [];
+    if (existingSubs.some(s => s.category === cat.name && s.year === artist.currentYear)) {
+      alert(`Already submitted for ${cat.name} this year!`);
+      return;
+    }
+
+    const newSub: KoreanAwardSubmission = {
+      id: `mama-sub-${Date.now()}`,
+      awardShow: 'MAMA',
+      category: cat.name,
+      workTitle: selectedSubmissionWork.title,
+      year: artist.currentYear
+    };
+
+    onUpdateArtist({
+      ...artist,
+      mamaSubmissions: [...existingSubs, newSub]
+    });
+    alert(`Successfully submitted "${selectedSubmissionWork.title}" for ${cat.name} at the MAMA Awards!`);
+  };
+
+  const handleRevealNominations = () => {
+    if (!isKpopArtist) {
+      alert('Only K-Pop artists, songs, and albums can be nominated at the MAMA Awards.');
+      return;
+    }
+    const subs = artist.mamaSubmissions || [];
+    const releasedSongs = (artist.songs || []).filter(s => s.status === 'Released' && isKpopGenre(s.genre));
+    const newNoms: KoreanAwardNomination[] = [];
+
+    subs.filter(s => s.year === artist.currentYear).forEach(sub => {
+      const targetSong = releasedSongs.find(
+        s => s.title.toLowerCase() === sub.workTitle.toLowerCase() || (s.projectTitle || '').toLowerCase() === sub.workTitle.toLowerCase()
+      );
+      if (!targetSong) return;
+      const cat = MAMA_CATEGORIES.find(c => c.name === sub.category);
+      const streams = targetSong?.streams || 0;
+      const threshold = cat?.minStreams || 50000000;
+
+      if (streams >= threshold * 0.55 || Math.random() < 0.65) {
+        newNoms.push({
+          id: `mama-nom-${Date.now()}-${Math.random()}`,
+          awardShow: 'MAMA',
+          category: sub.category,
+          workTitle: sub.workTitle,
+          year: artist.currentYear,
+          isWinner: false,
+          coverArt: targetSong?.coverArt || null
+        });
+      }
+    });
+
+    if (subs.length > 0 && newNoms.length === 0) {
+      const firstSub = subs.find(sub =>
+        releasedSongs.some(
+          s => s.title.toLowerCase() === sub.workTitle.toLowerCase() || (s.projectTitle || '').toLowerCase() === sub.workTitle.toLowerCase()
+        )
+      );
+      if (firstSub) {
+        const targetSong = releasedSongs.find(
+          s => s.title.toLowerCase() === firstSub.workTitle.toLowerCase() || (s.projectTitle || '').toLowerCase() === firstSub.workTitle.toLowerCase()
+        );
+        newNoms.push({
+          id: `mama-nom-auto-${Date.now()}`,
+          awardShow: 'MAMA',
+          category: firstSub.category,
+          workTitle: firstSub.workTitle,
+          year: artist.currentYear,
+          isWinner: false,
+          coverArt: targetSong?.coverArt || null
+        });
+      }
+    }
+
+    let awardTweets: Tweet[] = [];
+    if (newNoms.length > 0) {
+      awardTweets = generateAwardNominationsTweets({
+        artist,
+        config: AWARD_SHOW_CONFIGS.MAMA,
+        year: artist.currentYear,
+        newNoms,
+        priorHistory: artist.mamaHistory || []
+      });
+    }
+
+    onUpdateArtist({
+      ...artist,
+      mamaHistory: [...(artist.mamaHistory || []), ...newNoms],
+      mamaNominationsRevealedYear: artist.currentYear,
+      tweets: [...awardTweets, ...(artist.tweets || [])]
+    });
+
+    alert(newNoms.length > 0 ? `Congratulations! You received ${newNoms.length} MAMA Awards nomination(s)!` : "MAMA nominations announced. None of your submissions made the shortlist this year.");
+    setView('TrophyRoom');
+  };
+
+  const handleFinishCeremony = (winners: KoreanAwardNomination[]) => {
+    const updatedHistory = (artist.mamaHistory || []).map(nom => {
+      if (winners.some(w => w.category === nom.category && w.year === nom.year && w.workTitle === nom.workTitle)) {
+        return { ...nom, isWinner: true };
+      }
+      return nom;
+    });
+
+    const newTweets: Tweet[] = generateAwardWinsTweets({
+      artist,
+      config: AWARD_SHOW_CONFIGS.MAMA,
+      year: artist.currentYear,
+      wins: winners,
+      totalNomsThisYear: currentYearNoms.length,
+      priorHistory: artist.mamaHistory || []
+    });
+
+    onUpdateArtist({
+      ...artist,
+      mamaHistory: updatedHistory,
+      mamaCeremonyCompletedYear: artist.currentYear,
+      tweets: [...newTweets, ...(artist.tweets || [])]
+    });
+
+    setView('TrophyRoom');
+  };
+
+  if (view === 'CeremonySimulation') {
+    return (
+      <KoreanAwardsCeremony 
+        artist={artist}
+        awardShow="MAMA"
+        onFinish={handleFinishCeremony}
+        onUpdateArtist={onUpdateArtist}
+      />
+    );
+  }
+
+  return (
+    <div className="h-full w-full bg-black flex justify-center overflow-hidden select-none">
+      <div className="h-full w-full max-w-[430px] mx-auto bg-[#090214] text-white flex flex-col overflow-hidden font-sans border-x border-white/10 shadow-2xl relative animate-in fade-in duration-500">
+        {/* Compact Mobile Top Navigation Bar */}
+        <div className="px-3 py-2.5 border-b border-purple-900/30 bg-[#120424]/95 backdrop-blur-md flex items-center justify-between gap-2 shrink-0 z-50">
+          <div className="flex items-center bg-black/50 p-1 rounded-full border border-purple-900/40 overflow-x-auto no-scrollbar flex-1 min-w-0">
+            {[
+              { id: 'TrophyRoom', label: 'Trophy Room' },
+              { id: 'Submissions', label: 'Submissions' },
+              { id: 'Categories', label: 'Categories' }
+            ].map(tab => (
+              <button
+                key={tab.id}
+                onClick={() => setView(tab.id as any)}
+                className={`px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-wider transition-all whitespace-nowrap shrink-0 ${
+                  view === tab.id
+                    ? 'bg-gradient-to-r from-purple-600 to-cyan-500 text-white shadow-lg shadow-purple-900/50'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            onClick={onBack}
+            aria-label="Close MAMA Awards"
+            className="p-2 bg-purple-950/50 hover:bg-white/10 text-zinc-300 hover:text-white transition-all rounded-full border border-purple-800/40 shrink-0"
+          >
+            <Icons.Exit size={16} />
+          </button>
+        </div>
+
+        {/* Main Body */}
+        <div className="flex-1 overflow-y-auto custom-scroll">
+          {view === 'TrophyRoom' && (
+            <div className="flex flex-col">
+              {/* Hero Cover Card */}
+              <section className="relative w-full flex flex-col bg-gradient-to-b from-[#180533] via-[#100322] to-[#090214] border-b border-purple-900/30">
+                <div className="relative w-full aspect-[4/3] overflow-hidden">
+                  {artist.profilePic ? (
+                    <img src={artist.profilePic} className="w-full h-full object-cover opacity-85" alt={artist.name} />
+                  ) : (
+                    <div className="w-full h-full bg-[#180533] flex items-center justify-center">
+                      <Icons.Award size={80} className="text-purple-900/40" />
+                    </div>
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#090214] via-black/20 to-transparent" />
+                  <div className="absolute bottom-4 left-4 right-4 space-y-1">
+                    <p className="text-[9px] font-black uppercase tracking-[0.22em] text-purple-300 truncate">
+                      🏆 MAMA AWARDS • Osaka / Tokyo Dome
+                    </p>
+                    <h2 className="text-3xl font-black tracking-tighter uppercase italic text-white leading-none truncate">
+                      {artist.name}
+                    </h2>
+                  </div>
+                </div>
+
+                <div className="flex flex-col justify-center p-5 space-y-5 relative z-10">
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-0.5">
+                      <p className="text-[9px] font-black uppercase tracking-[0.2em] text-zinc-400">MAMA Wins</p>
+                      <p className="text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-purple-400 to-cyan-400 tracking-tighter tabular-nums">{winsCount}</p>
+                    </div>
+                    <div className="space-y-0.5">
+                      <p className="text-[9px] font-black uppercase tracking-[0.2em] text-zinc-400">Nominations</p>
+                      <p className="text-5xl font-black text-purple-300 tracking-tighter tabular-nums">{nominationsCount}</p>
+                    </div>
+                  </div>
+
+                  <div className="pt-4 border-t border-white/10 space-y-3">
+                    <div>
+                      <p className="text-[10px] font-black text-cyan-400 uppercase tracking-widest">Current Season ({artist.currentYear})</p>
+                      <p className="text-xs font-bold text-zinc-300 mt-0.5 leading-snug">
+                        {isSubmissionPeriod ? '🔵 Submissions Open (Sept-Oct). Submit your candidate singles & albums!' :
+                         isCeremonyPeriod ? (ceremonyFinished ? '✅ Ceremony completed for this year.' : '🏆 The MAMA Awards Grand Live Telecast is TONIGHT!') :
+                         isNominationsPeriod ? '🗳️ Official MAMA Nominees revealed! Global fan voting open.' : '⏳ Digital indexing & Circle streaming metrics tracking.'}
+                      </p>
+                    </div>
+                    {isCeremonyPeriod && !ceremonyFinished && currentYearNoms.length > 0 && (
+                      <button
+                        onClick={() => setView('CeremonySimulation')}
+                        className="w-full py-3 rounded-full bg-gradient-to-r from-purple-600 to-cyan-500 font-black text-xs text-white uppercase tracking-widest hover:brightness-110 transition-all shadow-lg shadow-purple-900/50"
+                      >
+                        Enter Telecast
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </section>
+
+              {/* Timeline Banner */}
+              <div className="w-full px-4 pt-4">
+                <AwardScheduleBanner
+                  title="MAMA Awards Official Schedule"
+                  themeColor="purple"
+                  currentMonth={artist.currentMonth}
+                  currentDay={artist.currentDay}
+                  dark={true}
+                  steps={[
+                    { label: 'Submissions Window', date: 'Sept 1 – Oct 18', active: isSubmissionPeriod, desc: 'Labels submit eligible singles & album projects.' },
+                    { label: 'Nominations & Voting', date: 'Oct 19 – Nov 25', active: isNominationsPeriod, desc: 'Official nominee reveal & Worldwide Fans\' Choice voting on Mnet Plus.' },
+                    { label: 'Live Telecast Gala', date: 'Nov 26 – Nov 28', active: isCeremonyPeriod && !ceremonyFinished, desc: 'Global live broadcast from dome venue crowning Daesang winners.' }
+                  ]}
+                />
+              </div>
+
+              {/* Trophies & History Feed */}
+              <div className="w-full p-4 py-5 space-y-4">
+                <h3 className="text-sm font-black uppercase tracking-wider italic text-purple-400">MAMA Awards History & Honors</h3>
+                {historyByYear.length === 0 ? (
+                  <div className="p-8 rounded-2xl bg-white/[0.02] border border-purple-900/20 text-center text-zinc-500 font-bold uppercase tracking-widest text-[11px] leading-relaxed">
+                    No nominations or wins on record. Enter candidate singles or albums in the Submissions portal during the autumn window!
+                  </div>
+                ) : (
+                  historyByYear.map(([year, noms]) => (
+                    <div key={year} className="p-4 rounded-2xl bg-[#120424]/40 border border-purple-900/30 space-y-3">
+                      <div className="flex items-center justify-between gap-2 border-b border-purple-900/30 pb-2.5">
+                        <span className="text-lg font-black italic tracking-tighter text-purple-300 truncate">{year} MAMA AWARDS</span>
+                        <span className="text-[10px] font-black uppercase text-zinc-400 shrink-0">{noms.filter(n => n.isWinner).length} Won · {noms.length} Noms</span>
+                      </div>
+                      <div className="grid grid-cols-1 gap-2.5">
+                        {noms.map(nom => (
+                          <div key={nom.id} className={`p-3 rounded-2xl flex items-center gap-3 border ${nom.isWinner ? 'bg-gradient-to-r from-purple-900/30 via-purple-800/20 to-cyan-900/30 border-purple-500/50 shadow-lg' : 'bg-black/40 border-white/5'}`}>
+                            {nom.coverArt ? (
+                              <img src={nom.coverArt} className="w-12 h-12 rounded-xl object-cover shrink-0" />
+                            ) : (
+                              <div className="w-12 h-12 rounded-xl bg-purple-950 flex items-center justify-center font-black text-[10px] text-purple-400 shrink-0">MAMA</div>
+                            )}
+                            <div className="flex-1 min-w-0">
+                              <span className="text-[9px] font-black text-cyan-400 uppercase tracking-wider block truncate">{nom.category}</span>
+                              <p className="text-xs font-black text-white truncate">{nom.workTitle}</p>
+                            </div>
+                            {nom.isWinner && (
+                              <span className="px-2.5 py-1 rounded-full bg-gradient-to-r from-purple-600 to-cyan-500 text-white font-black text-[9px] uppercase tracking-wider shrink-0">
+                                WINNER
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Submissions Portal */}
+          {view === 'Submissions' && (
+            <div className="w-full p-4 space-y-5">
+              <div className="border-b border-purple-900/30 pb-4 space-y-3">
+                <div>
+                  <h2 className="text-xl font-black uppercase italic tracking-tighter text-white">MAMA Submissions</h2>
+                  <p className="text-[10px] text-purple-400 font-bold uppercase tracking-widest mt-0.5">
+                    {artist.currentYear} MAMA AWARDS · Mnet Entry Portal
+                  </p>
+                </div>
+                {isNominationsPeriod && !nomsRevealed && (
+                  <button
+                    onClick={handleRevealNominations}
+                    className="w-full py-3 rounded-full bg-gradient-to-r from-purple-600 to-cyan-500 font-black text-xs uppercase tracking-widest hover:brightness-110 transition-all shadow-lg"
+                  >
+                    Reveal Nominations
+                  </button>
+                )}
+              </div>
+
+              {/* Select Work */}
+              <div className="space-y-3">
+                <h3 className="text-[11px] font-black uppercase tracking-wider text-zinc-400">1. Select Eligible K-Pop Song or Album</h3>
+                {(!isKpopArtist || (eligibleReleases.tracks.length === 0 && eligibleReleases.albums.length === 0)) ? (
+                  <div className="p-6 rounded-2xl bg-purple-950/20 border border-purple-500/30 text-center space-y-1.5">
+                    <p className="text-xs font-black text-purple-300 uppercase tracking-wider">K-Pop Releases Only</p>
+                    <p className="text-[11px] text-zinc-400 leading-relaxed">
+                      Only K-Pop artists, K-Pop songs, and K-Pop albums are eligible to submit, be nominated, or win at the MAMA Awards.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-2.5">
+                    {[...eligibleReleases.tracks, ...eligibleReleases.albums].map(work => {
+                      const isSelected = selectedSubmissionWork?.id === work.id;
+                      return (
+                        <div
+                          key={work.id}
+                          onClick={() => setSelectedSubmissionWork(work)}
+                          className={`p-3 rounded-2xl border flex items-center gap-3 cursor-pointer transition-all ${
+                            isSelected
+                              ? 'bg-purple-900/40 border-purple-400 shadow-lg shadow-purple-900/40'
+                              : 'bg-black/30 border-white/10 hover:border-purple-500/30'
+                          }`}
+                        >
+                          {work.cover ? (
+                            <img src={work.cover} className="w-11 h-11 rounded-xl object-cover shrink-0" />
+                          ) : (
+                            <div className="w-11 h-11 rounded-xl bg-purple-950 flex items-center justify-center font-bold text-[10px] shrink-0">{work.type}</div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <span className="text-[9px] font-black uppercase text-purple-400 block">{work.type} · K-Pop</span>
+                            <p className="font-black text-xs text-white truncate">{work.title}</p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Select Category */}
+              {selectedSubmissionWork && (
+                <div className="space-y-3 pt-4 border-t border-purple-900/30">
+                  <h3 className="text-[11px] font-black uppercase tracking-wider text-zinc-400">
+                    2. Submit "{selectedSubmissionWork.title}" into MAMA Category
+                  </h3>
+                  <div className="grid grid-cols-1 gap-2.5">
+                    {MAMA_CATEGORIES.map(cat => {
+                      const isSubmitted = submissions.some(s => s.category === cat.name && s.year === artist.currentYear);
+                      return (
+                        <div key={cat.id} className="p-3.5 rounded-2xl bg-black/40 border border-purple-900/30 flex items-center justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <p className="font-black text-xs text-white truncate">{cat.name}</p>
+                            <p className="text-[9px] text-zinc-400 uppercase tracking-wider mt-0.5 truncate">Type: {cat.type} · {(cat.minStreams / 1000000).toFixed(0)}M Streams</p>
+                          </div>
+                          <button
+                            disabled={isSubmitted}
+                            onClick={() => handleAddSubmission(cat.id)}
+                            className={`px-3.5 py-2 rounded-full text-[9px] font-black uppercase tracking-wider transition-all shrink-0 ${
+                              isSubmitted
+                                ? 'bg-zinc-800 text-zinc-500 cursor-not-allowed'
+                                : 'bg-gradient-to-r from-purple-600 to-cyan-500 text-white hover:brightness-110'
+                            }`}
+                          >
+                            {isSubmitted ? 'Submitted' : 'Submit'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Categories Tab */}
+          {view === 'Categories' && (
+            <div className="w-full p-4 space-y-4">
+              <div>
+                <h2 className="text-xl font-black uppercase italic tracking-tighter text-white">MAMA Official Categories</h2>
+                <p className="text-[10px] text-purple-400 font-bold uppercase tracking-widest mt-0.5">Official CJ ENM Award Divisions & Guidelines</p>
+              </div>
+              <div className="grid grid-cols-1 gap-3">
+                {MAMA_CATEGORIES.map(cat => (
+                  <div key={cat.id} className="p-4 rounded-2xl bg-[#120424]/40 border border-purple-900/30 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-black text-sm text-white min-w-0 truncate">{cat.name}</span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 text-[9px] font-black uppercase tracking-wider shrink-0">{cat.type}</span>
+                    </div>
+                    <p className="text-xs text-zinc-400 leading-relaxed">
+                      Grand division honoring Korean and international chart-topping achievements, certified by digital indexing, physical records, and global fan voting.
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

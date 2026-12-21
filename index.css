@@ -1,0 +1,144 @@
+
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Cormorant Garamond", "Playfair Display", serif;
+  --font-mono: "JetBrains Mono", monospace;
+  --font-sans: "Inter", "Plus Jakarta Sans", sans-serif;
+}
+
+:root {
+  --bg-luxury: #0A0A0A;
+  --ink-luxury: #F5F5F0;
+  --accent-luxury: #C5A059; /* Gold */
+  --line-luxury: rgba(245, 245, 240, 0.1);
+}
+
+.luxury-grid {
+  background-image: linear-gradient(var(--line-luxury) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line-luxury) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+.luxury-border {
+  border: 0.5px solid var(--line-luxury);
+}
+
+.luxury-card {
+  background: rgba(10, 10, 10, 0.8);
+  backdrop-filter: blur(20px);
+  border: 0.5px solid var(--line-luxury);
+  transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.luxury-card:hover {
+  border-color: rgba(245, 245, 240, 0.3);
+  background: rgba(15, 15, 15, 0.9);
+}
+
+.luxury-text-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgba(245, 245, 240, 0.5);
+}
+
+.luxury-heading {
+  font-family: var(--font-serif);
+  font-weight: 300;
+  letter-spacing: -0.02em;
+}
+
+.luxury-button {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  padding: 12px 24px;
+  border: 0.5px solid var(--line-luxury);
+  background: transparent;
+  transition: all 0.3s ease;
+}
+
+.luxury-button:hover {
+  background: var(--ink-luxury);
+  color: var(--bg-luxury);
+  border-color: var(--ink-luxury);
+}
+
+.luxury-noise {
+  position: relative;
+}
+
+.luxury-noise::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.05;
+  pointer-events: none;
+  z-index: 1;
+  background-image: url("https://www.transparenttextures.com/patterns/stardust.png");
+}
+
+.vertical-text {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+}
+
+.shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.05) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 3s infinite linear;
+}
+
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.luxury-gradient-text {
+  background: linear-gradient(to right, #fff 20%, #888 40%, #888 60%, #fff 80%);
+  background-size: 200% auto;
+  color: #000;
+  background-clip: text;
+  text-fill-color: transparent;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: shine 5s linear infinite;
+}
+
+@keyframes shine {
+  to {
+    background-position: 200% center;
+  }
+}
+
+/* Performance & Rendering Optimizations */
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 80px;
+}
+
+.cv-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 200px;
+}
+
+.gpu-accelerated {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+.custom-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}

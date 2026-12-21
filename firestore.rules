@@ -1,0 +1,304 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Standalone helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidServerCode(code) {
+      return code is string && code.size() == 4 && code.matches('^[1-9][0-9]{3}$');
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid'])
+        && data.keys().size() >= 1
+        && data.uid == request.auth.uid;
+    }
+
+    function isValidSaveSlot(data) {
+      return data.keys().hasAll(['id', 'isEmpty'])
+        && data.id is int
+        && data.id >= 0
+        && data.id < 3
+        && data.isEmpty is bool;
+    }
+
+    function isValidChallengeServer(data, serverCode) {
+      return data.keys().hasAll(['code', 'hostUid', 'serverName', 'createdAt'])
+        && data.keys().hasOnly(['code', 'hostUid', 'serverName', 'createdAt'])
+        && data.code is string
+        && data.code == serverCode
+        && isValidServerCode(data.code)
+        && data.hostUid is string
+        && data.hostUid == request.auth.uid
+        && data.serverName is string
+        && data.serverName.size() >= 1
+        && data.serverName.size() <= 60
+        && data.createdAt is string
+        && data.createdAt.size() > 0
+        && data.createdAt.size() <= 40;
+    }
+
+    function isValidClaimedArtistName(data, serverCode, nameSlug) {
+      return data.keys().hasAll(['uid', 'serverCode', 'artistName', 'nameSlug', 'claimedAt'])
+        && data.keys().hasOnly(['uid', 'serverCode', 'artistName', 'nameSlug', 'claimedAt'])
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && data.serverCode is string
+        && data.serverCode == serverCode
+        && data.artistName is string
+        && data.artistName.size() >= 1
+        && data.artistName.size() <= 80
+        && data.nameSlug is string
+        && data.nameSlug == nameSlug
+        && isValidId(data.nameSlug)
+        && data.claimedAt is string
+        && data.claimedAt.size() > 0
+        && data.claimedAt.size() <= 40;
+    }
+
+    function isValidImageRef(val) {
+      return val == null
+        || (
+          val is string
+          && val.size() <= 25000
+          && (
+            val.size() == 0
+            || val.matches('^https?://.*')
+            || val.matches('^data:image/(jpeg|jpg|png|webp);base64,.*')
+          )
+        );
+    }
+
+    function isValidOptionalAvatarUrl(data) {
+      return !('avatarUrl' in data) || isValidImageRef(data.avatarUrl);
+    }
+
+    function isValidOptionalTopVideo(data) {
+      return !('topMusicVideo' in data)
+        || data.topMusicVideo == null
+        || (
+          data.topMusicVideo is map
+          && data.topMusicVideo.keys().hasAll(['title', 'views', 'videoType'])
+          && data.topMusicVideo.keys().hasOnly(['title', 'views', 'videoType', 'thumbnailUrl'])
+          && data.topMusicVideo.title is string
+          && data.topMusicVideo.title.size() <= 140
+          && data.topMusicVideo.views is number
+          && data.topMusicVideo.views >= 0
+          && data.topMusicVideo.videoType is string
+          && data.topMusicVideo.videoType.size() <= 60
+          && (!('thumbnailUrl' in data.topMusicVideo) || isValidImageRef(data.topMusicVideo.thumbnailUrl))
+        );
+    }
+
+    function isValidBoundedStatList(listData, maxLen) {
+      return listData is list
+        && listData.size() <= maxLen
+        && (listData.size() == 0 || listData[0] is map);
+    }
+
+    function isValidChallengePlayer(data, serverCode, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'serverCode',
+          'artistName',
+          'genre',
+          'groupType',
+          'netWorth',
+          'totalFollowers',
+          'totalAlbumSales',
+          'totalSingleSales',
+          'totalSpotifyStreams',
+          'topAlbums',
+          'topSongs',
+          'careerYear',
+          'careerMonth',
+          'careerDay',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'serverCode',
+          'artistName',
+          'genre',
+          'groupType',
+          'avatarUrl',
+          'netWorth',
+          'totalFollowers',
+          'totalAlbumSales',
+          'totalSingleSales',
+          'totalSpotifyStreams',
+          'hot100Entries',
+          'topHot100Songs',
+          'topAlbums',
+          'topSongs',
+          'topMusicVideo',
+          'careerYear',
+          'careerMonth',
+          'careerDay',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.serverCode is string
+        && data.serverCode == serverCode
+        && data.artistName is string
+        && data.artistName.size() >= 1
+        && data.artistName.size() <= 80
+        && data.genre is string
+        && data.genre.size() <= 40
+        && data.groupType is string
+        && data.groupType.size() <= 30
+        && isValidOptionalAvatarUrl(data)
+        && data.netWorth is number
+        && data.netWorth >= 0
+        && data.totalFollowers is number
+        && data.totalFollowers >= 0
+        && data.totalAlbumSales is number
+        && data.totalAlbumSales >= 0
+        && data.totalSingleSales is number
+        && data.totalSingleSales >= 0
+        && data.totalSpotifyStreams is number
+        && data.totalSpotifyStreams >= 0
+        && (!('hot100Entries' in data) || (data.hot100Entries is number && data.hot100Entries >= 0))
+        && (!('topHot100Songs' in data) || isValidBoundedStatList(data.topHot100Songs, 5))
+        && isValidBoundedStatList(data.topAlbums, 10)
+        && isValidBoundedStatList(data.topSongs, 10)
+        && isValidOptionalTopVideo(data)
+        && data.careerYear is int
+        && data.careerYear >= 1900
+        && data.careerYear <= 3000
+        && data.careerMonth is int
+        && data.careerMonth >= 0
+        && data.careerMonth <= 11
+        && data.careerDay is int
+        && data.careerDay >= 1
+        && data.careerDay <= 31
+        && data.updatedAt is string
+        && data.updatedAt.size() > 0
+        && data.updatedAt.size() <= 40;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUser(incoming());
+      allow update: if isOwner(userId) && isValidUser(incoming());
+      allow delete: if isOwner(userId);
+
+      match /slots/{slotId} {
+        allow get: if isOwner(userId) && isValidId(slotId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(slotId) && isValidSaveSlot(incoming());
+        allow update: if isOwner(userId) && isValidId(slotId) && isValidSaveSlot(incoming());
+        allow delete: if isOwner(userId) && isValidId(slotId);
+      }
+    }
+
+    match /challengeServers/{serverCode} {
+      // Any authenticated (including anonymous code-only) user can check a specific 4-digit code (no list scraping)
+      allow get: if isAuthenticated() && isValidServerCode(serverCode);
+      allow list: if false;
+      allow create: if isAuthenticated()
+        && isValidServerCode(serverCode)
+        && isValidChallengeServer(incoming(), serverCode);
+      allow update: if false;
+      allow delete: if isAuthenticated()
+        && isValidServerCode(serverCode)
+        && existing().hostUid == request.auth.uid;
+
+      match /claimedNames/{nameSlug} {
+        allow get: if isAuthenticated() && isValidServerCode(serverCode) && isValidId(nameSlug);
+        allow list: if false;
+        allow create: if isAuthenticated()
+          && isValidServerCode(serverCode)
+          && isValidId(nameSlug)
+          && isValidClaimedArtistName(incoming(), serverCode, nameSlug)
+          && existsAfter(/databases/$(database)/documents/challengeServers/$(serverCode));
+        allow update: if false;
+        allow delete: if isAuthenticated()
+          && isValidServerCode(serverCode)
+          && isValidId(nameSlug)
+          && existing().uid == request.auth.uid;
+      }
+
+      match /players/{userId} {
+        allow get: if isAuthenticated()
+          && isValidServerCode(serverCode)
+          && isValidId(userId)
+          && (
+            request.auth.uid == userId
+            || exists(/databases/$(database)/documents/challengeServers/$(serverCode)/players/$(request.auth.uid))
+          );
+
+        allow list: if isAuthenticated()
+          && isValidServerCode(serverCode)
+          && resource.data.serverCode == serverCode
+          && exists(/databases/$(database)/documents/challengeServers/$(serverCode)/players/$(request.auth.uid));
+
+        allow create: if isAuthenticated()
+          && isValidServerCode(serverCode)
+          && isValidId(userId)
+          && request.auth.uid == userId
+          && isValidChallengePlayer(incoming(), serverCode, userId)
+          && existsAfter(/databases/$(database)/documents/challengeServers/$(serverCode));
+
+        allow update: if isAuthenticated()
+          && isValidServerCode(serverCode)
+          && isValidId(userId)
+          && request.auth.uid == userId
+          && isValidChallengePlayer(incoming(), serverCode, userId)
+          && incoming().uid == existing().uid
+          && incoming().serverCode == existing().serverCode
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'artistName',
+            'genre',
+            'groupType',
+            'avatarUrl',
+            'netWorth',
+            'totalFollowers',
+            'totalAlbumSales',
+            'totalSingleSales',
+            'totalSpotifyStreams',
+            'hot100Entries',
+            'topHot100Songs',
+            'topAlbums',
+            'topSongs',
+            'topMusicVideo',
+            'careerYear',
+            'careerMonth',
+            'careerDay',
+            'updatedAt'
+          ]);
+
+        allow delete: if isAuthenticated()
+          && isValidServerCode(serverCode)
+          && isValidId(userId)
+          && request.auth.uid == userId;
+      }
+    }
+  }
+}

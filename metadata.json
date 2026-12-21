@@ -1,0 +1,8 @@
+{
+  "name": "Agora Music",
+  "description": "A high-fidelity music industry simulator. Manage your career, attend high-fashion events, and build your legacy.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

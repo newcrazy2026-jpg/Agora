@@ -1,0 +1,121 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile in the application",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid"]
+    },
+    "SaveSlot": {
+      "title": "SaveSlot",
+      "description": "A game save slot containing the artist profile",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "isEmpty": { "type": "boolean" },
+        "artist": { "type": "object" },
+        "lastPlayed": { "type": "string" }
+      },
+      "required": ["id", "isEmpty"]
+    },
+    "ChallengeServer": {
+      "title": "ChallengeServer",
+      "description": "A Challenge Mode multiplayer room identified by a unique 4-digit code",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^[1-9][0-9]{3}$" },
+        "hostUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "serverName": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "hostUid", "serverName", "createdAt"]
+    },
+    "ChallengePlayer": {
+      "title": "ChallengePlayer",
+      "description": "Compact real-time stats snapshot for a player competing inside a Challenge Mode server",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "serverCode": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^[1-9][0-9]{3}$" },
+        "artistName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "genre": { "type": "string", "maxLength": 40 },
+        "groupType": { "type": "string", "maxLength": 30 },
+        "avatarUrl": { "type": "string", "maxLength": 25000 },
+        "netWorth": { "type": "number" },
+        "totalFollowers": { "type": "number" },
+        "totalAlbumSales": { "type": "number" },
+        "totalSingleSales": { "type": "number" },
+        "totalSpotifyStreams": { "type": "number" },
+        "hot100Entries": { "type": "number" },
+        "topHot100Songs": { "type": "array" },
+        "topAlbums": { "type": "array" },
+        "topSongs": { "type": "array" },
+        "topMusicVideo": { "type": "object" },
+        "careerYear": { "type": "integer" },
+        "careerMonth": { "type": "integer" },
+        "careerDay": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "serverCode",
+        "artistName",
+        "genre",
+        "groupType",
+        "netWorth",
+        "totalFollowers",
+        "totalAlbumSales",
+        "totalSingleSales",
+        "totalSpotifyStreams",
+        "topAlbums",
+        "topSongs",
+        "careerYear",
+        "careerMonth",
+        "careerDay",
+        "updatedAt"
+      ]
+    },
+    "ClaimedArtistName": {
+      "title": "ClaimedArtistName",
+      "description": "Unique normalized artist name reservation inside a Challenge Mode server",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "serverCode": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^[1-9][0-9]{3}$" },
+        "artistName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "nameSlug": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "claimedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "serverCode", "artistName", "nameSlug", "claimedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User documents containing profile information"
+    },
+    "/users/{userId}/slots/{slotId}": {
+      "schema": "SaveSlot",
+      "description": "The user's individual game save slots"
+    },
+    "/challengeServers/{serverCode}": {
+      "schema": "ChallengeServer",
+      "description": "Challenge Mode server room keyed by unique 4-digit numeric code"
+    },
+    "/challengeServers/{serverCode}/players/{userId}": {
+      "schema": "ChallengePlayer",
+      "description": "Live compact leaderboard snapshot for each player in the server"
+    },
+    "/challengeServers/{serverCode}/claimedNames/{nameSlug}": {
+      "schema": "ClaimedArtistName",
+      "description": "Atomic unique artist name lock per Challenge Mode server"
+    }
+  }
+}
